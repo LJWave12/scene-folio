@@ -1,0 +1,18 @@
+# Replace the example area and scene IDs with entities from your installation.
+type: custom:scene-folio
+title: Scenes
+area: living_room
+favorites:
+  - scene.reading
+  - scene.evening
+  - scene.bright
+replace_last_favorite: false
+default_color: primary
+scene_colors:
+  scene.reading: accent
+# Optional drawer controls, shown with their defaults.
+# close_on_background: true
+# close_on_group_heading: true
+# close_on_scene_selection: false
+# Optional cross-device persistence. Use a separate Text helper for each card.
+# selection_entity: input_text.scene_folio_selection
