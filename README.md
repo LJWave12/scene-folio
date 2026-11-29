@@ -2,6 +2,8 @@
 
 Scene Folio gives your Home Assistant dashboard a row of favorite scenes and an expandable drawer for the rest. It uses your scene icons and dashboard theme, and you can configure it in the card editor.
 
+![Scene Folio on a demo dashboard with Night Light selected and the More scenes drawer expanded](docs/images/scene-folio-desktop.jpg)
+
 ## Install manually
 
 1. Copy [`scene-folio.js`](scene-folio.js) to the `www` folder in your Home Assistant configuration directory.
@@ -30,6 +32,16 @@ Scene Folio follows the active dashboard theme for text, tile and drawer surface
 
 For YAML setup, start with [`scene-folio.example.yaml`](scene-folio.example.yaml).
 
+## More views
+
+**Compact on mobile**
+
+![Scene Folio in a compact dark layout with the Evening scene selected](docs/images/scene-folio-mobile.jpg)
+
+**Saved selection setup**
+
+![The Scene Folio editor showing Set up as a new card and the Remember across devices button](docs/images/scene-folio-sync-setup.jpg)
+
 ## Development
 
 Run the card tests with Node.js.
@@ -38,7 +50,7 @@ Run the card tests with Node.js.
 node --test tests/scene-folio.test.cjs
 ```
 
-The repository includes HACS metadata for packaging Scene Folio as a dashboard card. Marketplace availability starts after the public release and HACS catalog review.
+The validation workflow runs these tests on GitHub. It runs the official HACS validator once the repository is public. The repository includes HACS metadata for packaging Scene Folio as a dashboard card. Marketplace availability starts after the public release and HACS catalog review.
 
 ## License
 
