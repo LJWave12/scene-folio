@@ -83,7 +83,7 @@ test('the visual editor loads without card helpers and keeps each shelf’s edit
   livingRoom.hass = bedroom.hass = fixture().hass;
   livingRoom.setConfig({ area: 'living_room', favorites: [ids[0]], scene_colors: { [ids[0]]: 'accent' } });
   bedroom.setConfig({ area: 'bedroom', favorites: [ids[1]], selection_entity: 'input_text.bedroom_shelf', grid_options: gridOptions });
-  const [, , favorites, drawer, settings, appearance] = bedroom.shadowRoot.querySelectorAll('ha-form');
+  const [, , , favorites, drawer, settings, appearance] = bedroom.shadowRoot.querySelectorAll('ha-form');
   const changes = [];
   bedroom.addEventListener('config-changed', event => {
     changes.push(event.detail.config);
@@ -121,7 +121,7 @@ test('the visual editor loads without card helpers and keeps each shelf’s edit
   assert.equal(saved.scene_colors[ids[1]], '#FF8A47');
   assert.equal(livingRoom.shadowRoot.querySelector('ha-form').data.area, 'living_room');
   assert.equal(livingRoom._config.scene_colors[ids[0]], 'accent');
-  assert.equal(bedroom.shadowRoot.querySelectorAll('ha-form')[2], favorites);
+  assert.equal(bedroom.shadowRoot.querySelectorAll('ha-form')[3], favorites);
 });
 
 test('background and group heading clicks respect separate drawer settings', () => {
@@ -181,6 +181,125 @@ test('turning off replacement restores the starting lineup and still activates s
 
   card.setConfig({ ...card._config, replace_last_favorite: true });
   assert.deepEqual(Array.from(card._model().favorites), [ids[0], ids[1], ids[7]]);
+});
+
+test('one admin click creates and links a dedicated helper for every client of the card', async () => {
+  const { card, make, hass } = fixture(ids.slice(0, 3));
+  const Editor = elements.get('scene-folio-editor');
+  const editor = new Editor();
+  const entity = 'input_text.scene_folio_test_room_selection_2';
+  const calls = [];
+  hass.areas = { test_room: { name: 'Test Room' } };
+  hass.user = { is_admin: true };
+  hass.callWS = async (request) => {
+    calls.push({ ...request });
+    if (request.type === 'input_text/create') return { id: 'scene_folio_test_room_selection' };
+    return [{ platform: 'input_text', unique_id: 'scene_folio_test_room_selection', entity_id: entity }];
+  };
+  editor.hass = hass;
+  editor.setConfig({ area: 'test_room', favorites: ids.slice(0, 3) });
+  const button = editor.shadowRoot.querySelectorAll('button').find(item => item.textContent === 'Remember across devices');
+  assert.equal(button.disabled, false);
+  assert.equal(calls.length, 0);
+  const changed = new Promise(resolve => editor.addEventListener('config-changed', event => {
+    editor.setConfig({ ...event.detail.config });
+    resolve(event.detail.config);
+  }, { once: true }));
+  button.dispatchEvent(new Event('click'));
+  button.dispatchEvent(new Event('click'));
+  const config = await changed;
+  assert.deepEqual(calls, [
+    { type: 'input_text/create', name: 'Scene Folio Test Room selection', max: 255 },
+    { type: 'config/entity_registry/list' },
+  ]);
+  assert.equal(config.selection_entity, entity);
+  assert.equal(button.hidden, true);
+  assert.equal(editor._savedSelectionControls.form.data.selection_entity, entity);
+
+  hass.states[entity] = { state: '' };
+  hass.callService = async (domain, service, data) => {
+    if (domain === 'input_text' && service === 'set_value') hass.states[data.entity_id] = { state: data.value };
+  };
+  card.setConfig(config);
+  const secondClient = make();
+  secondClient.setConfig(config);
+  await card._activate(ids[7]);
+  assert.equal(secondClient._model().saved.selected, ids[7]);
+  assert.deepEqual(Array.from(secondClient._model().favorites), [ids[0], ids[1], ids[7]]);
+});
+
+test('existing helper setup only changes the helper link and explains what is shared', () => {
+  const Editor = elements.get('scene-folio-editor');
+  const editor = new Editor();
+  const hass = fixture().hass;
+  hass.user = { is_admin: true };
+  hass.callWS = () => assert.fail('Selecting an existing helper must not create a helper');
+  editor.hass = hass;
+  const config = { area: 'test_room', favorites: [ids[1]], scene_colors: { [ids[1]]: 'accent' } };
+  editor.setConfig(config);
+  const { mode, button, help, form } = editor._savedSelectionControls;
+  assert.equal(mode.value, 'new');
+  assert.equal(button.hidden, false);
+  assert.equal(form.hidden, true);
+  mode.value = 'existing';
+  mode.dispatchEvent(new Event('change'));
+  assert.equal(button.hidden, true);
+  assert.equal(form.hidden, false);
+  assert.deepEqual(Array.from(form.schema[0].selector.entity.include_entities), ['input_text.test_shelf']);
+  assert.match(help.textContent, /Configure this card’s scenes, favorites, and appearance separately/);
+  const selectionEntity = 'input_text.shared_selection';
+  form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { selection_entity: selectionEntity } } }));
+  assert.deepEqual({ ...editor._config }, { ...config, selection_entity: selectionEntity });
+});
+
+test('cards with different favorites share the active scene without replacing each other’s favorites', async () => {
+  const { card, make } = lightingFixture();
+  const firstFavorites = ids.slice(1, 4);
+  const secondFavorites = ids.slice(0, 3);
+  card.setConfig({ ...card._config, favorites: firstFavorites });
+  const secondCard = make();
+  secondCard.setConfig({ ...secondCard._config, favorites: secondFavorites });
+  await card._activate(ids[0]);
+  assert.deepEqual(Array.from(card._model().favorites), [ids[1], ids[2], ids[0]]);
+  const model = secondCard._model();
+  assert.deepEqual(Array.from(model.favorites), secondFavorites);
+  assert.equal(model.saved.selected, ids[0]);
+  assert.equal(secondCard._matchesScene(ids[0], model.saved), true);
+});
+
+test('device sync retries linking a created helper and leaves existing helpers alone', async () => {
+  const Editor = elements.get('scene-folio-editor');
+  const editor = new Editor();
+  const hass = fixture().hass;
+  let creates = 0;
+  let reads = 0;
+  hass.user = { is_admin: false };
+  hass.callWS = async ({ type }) => {
+    if (type === 'input_text/create') {
+      creates++;
+      return { id: 'scene_folio_selection' };
+    }
+    if (++reads === 1) throw new Error('Temporary connection error');
+    return [{ platform: 'input_text', unique_id: 'scene_folio_selection', entity_id: 'input_text.scene_folio_selection' }];
+  };
+  editor.hass = hass;
+  editor.setConfig({ area: 'test_room' });
+  await editor._linkSelectionHelper();
+  assert.equal(creates, 0);
+
+  hass.user = { is_admin: true };
+  editor.setConfig({ area: 'test_room', selection_entity: 'input_text.existing_helper' });
+  await editor._linkSelectionHelper();
+  assert.equal(creates, 0);
+
+  editor.setConfig({ area: 'test_room' });
+  await editor._linkSelectionHelper();
+  assert.match(editor._savedSelectionControls.status.textContent, /Temporary connection error/);
+  assert.equal(editor._config.selection_entity, undefined);
+  await editor._linkSelectionHelper();
+  assert.equal(creates, 1);
+  assert.equal(reads, 2);
+  assert.equal(editor._config.selection_entity, 'input_text.scene_folio_selection');
 });
 
 test('the editor defaults to area setup and switches between scene sources without losing in-session picks', () => {

@@ -145,7 +145,8 @@
       let saved = {};
       try { saved = JSON.parse(this._hass.states[this._config.selection_entity]?.state || "{}"); } catch (_) { /* New or reset helper. */ }
       if (this._local && this._local.raw === this._hass.states[this._config.selection_entity]?.state) saved = this._local.value;
-      if (saved?.base !== hash) return { base: hash };
+      // Cards can share the active scene while keeping different favorites.
+      if (saved?.base !== hash) return { base: hash, selected: saved?.selected, match: saved?.match };
       // Older helpers stored the replacement under the fixed sixth-slot key.
       if (saved.sixth !== undefined) {
         const { sixth, ...selection } = saved;
@@ -364,6 +365,7 @@
         :host { display: block; }
         h3 { font-size: 16px; margin: 0 0 12px; font-weight: 600; }
         p { color: var(--secondary-text-color); font-size: 14px; margin: 8px 0 16px; }
+        p[role="status"]:empty { margin: 0; }
         label, ha-form { display: block; }
         ha-form[hidden] { display: none; }
         select, button {
@@ -380,6 +382,7 @@
         ha-form + ha-form:not([hidden]) { margin-top: 12px; }
       </style>`;
       this._buildSource();
+      this._buildSavedSelection();
 
       const favoriteSection = this._section("Favorites",
         "Leave the slots empty to show up to six scenes automatically. To set the order yourself, choose scenes from the source above.",
@@ -450,13 +453,97 @@
         if (this._editingEntity) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._editingEntity }, bubbles: true, composed: true }));
       });
       appearanceSection.append(settings);
-
-      const savedSection = this._section("Saved selection",
-        "Optional. A Text helper remembers the selection and the replaced favorite across browsers and Home Assistant restarts.",
-        "Set up persistence for this shelf.");
-      this._form(savedSection, [
-        { name: "selection_entity", label: "Text helper", description: "Create a separate Text helper for each shelf under Settings → Devices & services → Helpers. Set its maximum length to 255 and leave the initial value blank.", selector: { entity: { domain: "input_text" } } },
-      ], { selection_entity: this._config.selection_entity }, (value) => this._emit({ ...this._config, ...value }));
+    }
+    _buildSavedSelection() {
+      const section = this._section("Saved selection",
+        "Use a new helper for an independent selection, or share an existing helper with another Scene Folio card. Once saved, your choice works on every device viewing this card.",
+        "Choose how this card remembers its selection.");
+      section.open = Boolean(this._selectionMode) || (!this._config.area && !this._config.entities?.length);
+      const label = document.createElement("label");
+      label.textContent = "Card setup";
+      const mode = document.createElement("select");
+      mode.innerHTML = '<option value="new">Set up as a new card</option><option value="existing">Use an existing helper</option>';
+      mode.setAttribute("aria-describedby", "saved-selection-mode-help");
+      mode.value = this._selectionMode || (this._config.selection_entity ? "existing" : "new");
+      mode.addEventListener("change", () => {
+        this._selectionMode = mode.value;
+        this._selectionMessage = "";
+        this._updateSavedSelection();
+      });
+      label.append(mode);
+      const help = document.createElement("p");
+      help.id = "saved-selection-mode-help";
+      section.append(label, help);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.addEventListener("click", () => this._linkSelectionHelper());
+      const status = document.createElement("p");
+      status.setAttribute("role", "status");
+      section.append(button, status);
+      const form = this._form(section, [
+        { name: "selection_entity", label: "Text helper",
+          description: "Select the Text helper used by the other Scene Folio card. It needs a maximum length of 255.",
+          selector: { entity: { include_entities: [] } } },
+      ], { selection_entity: this._config.selection_entity }, (value) => {
+        this._selectionMessage = "";
+        this._emit({ ...this._config, ...value });
+        this._updateSavedSelection();
+      });
+      this._savedSelectionControls = { mode, help, button, status, form };
+      this._updateSavedSelection();
+    }
+    _updateSavedSelection() {
+      const { mode, help, button, status, form } = this._savedSelectionControls;
+      const selection = this._config.selection_entity;
+      const admin = this._hass.user?.is_admin;
+      const busy = Boolean(this._linkingHelper);
+      const reuse = mode.value === "existing";
+      mode.disabled = busy;
+      help.textContent = reuse
+        ? "Only the saved selection is shared. Configure this card’s scenes, favorites, and appearance separately. A scene appears selected only if this card includes it. Last-favorite replacement is shared when both cards have the same starting favorites in the same order."
+        : "One click creates and links a new Text helper for this card. Save the card to use it.";
+      button.hidden = reuse || Boolean(selection && selection === this._newHelperEntity);
+      button.disabled = busy || !admin;
+      button.textContent = this._linkingHelper ? "Setting up…" : "Remember across devices";
+      form.hidden = !reuse;
+      form.disabled = busy;
+      if (reuse) {
+        const existing = Object.keys(this._hass.states).filter((id) => id.startsWith("input_text."));
+        const include_entities = unique([...existing, ...(selection ? [selection] : [])]);
+        const [field] = form.schema;
+        form.schema = [{ ...field, selector: { entity: { include_entities } } }];
+      }
+      if (form.data.selection_entity !== selection) form.data = { selection_entity: selection };
+      status.textContent = this._selectionMessage || (selection ? "This card uses a Text helper." : "");
+      if (!reuse && !admin) status.textContent = "A Home Assistant administrator can create a helper.";
+    }
+    async _linkSelectionHelper() {
+      if (!this._hass.user?.is_admin || this._savedSelectionControls.button.hidden || this._linkingHelper) return;
+      this._linkingHelper = true;
+      this._selectionMessage = "";
+      this._updateSavedSelection();
+      try {
+        if (!this._createdHelperId) {
+          const area = this._hass.areas?.[this._config.area]?.name;
+          const name = area ? `Scene Folio ${area} selection` : "Scene Folio selection";
+          const helper = await this._hass.callWS({ type: "input_text/create", name, max: 255 });
+          if (!helper?.id) throw new Error("Home Assistant did not return a helper ID.");
+          this._createdHelperId = helper.id;
+        }
+        const registry = await this._hass.callWS({ type: "config/entity_registry/list" });
+        const helper = registry.find((entry) => entry.platform === "input_text" &&
+          entry.unique_id === this._createdHelperId && entry.entity_id.startsWith("input_text."));
+        if (!helper) throw new Error("The new Text helper has not appeared in the entity registry yet.");
+        this._createdHelperId = undefined;
+        this._newHelperEntity = helper.entity_id;
+        this._selectionMessage = "Helper linked. Save the card to finish.";
+        this._emit({ ...this._config, selection_entity: helper.entity_id });
+      } catch (error) {
+        this._selectionMessage = `Could not set up device sync. ${error.message || error}`;
+      } finally {
+        this._linkingHelper = false;
+        this._updateSavedSelection();
+      }
     }
     _buildSource() {
       const section = document.createElement("section");
