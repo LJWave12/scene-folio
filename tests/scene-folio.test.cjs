@@ -214,7 +214,13 @@ test('one admin click creates and links a dedicated helper for every client of t
   ]);
   assert.equal(config.selection_entity, entity);
   assert.equal(button.hidden, true);
-  assert.equal(editor._savedSelectionControls.form.data.selection_entity, entity);
+  const { form, mode } = editor._savedSelectionControls;
+  assert.equal(form.hidden, true);
+  form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { selection_entity: undefined } } }));
+  assert.equal(editor._config.selection_entity, entity);
+  mode.value = 'existing';
+  mode.dispatchEvent(new Event('change'));
+  assert.equal(form.data.selection_entity, entity);
 
   hass.states[entity] = { state: '' };
   hass.callService = async (domain, service, data) => {

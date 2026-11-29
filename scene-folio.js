@@ -485,6 +485,7 @@
           description: "Select the Text helper used by the other Scene Folio card. It needs a maximum length of 255.",
           selector: { entity: { include_entities: [] } } },
       ], { selection_entity: this._config.selection_entity }, (value) => {
+        if (mode.value !== "existing" || this._linkingHelper) return;
         this._selectionMessage = "";
         this._emit({ ...this._config, ...value });
         this._updateSavedSelection();
@@ -512,13 +513,14 @@
         const include_entities = unique([...existing, ...(selection ? [selection] : [])]);
         const [field] = form.schema;
         form.schema = [{ ...field, selector: { entity: { include_entities } } }];
+        if (form.data.selection_entity !== selection) form.data = { selection_entity: selection };
       }
-      if (form.data.selection_entity !== selection) form.data = { selection_entity: selection };
       status.textContent = this._selectionMessage || (selection ? "This card uses a Text helper." : "");
       if (!reuse && !admin) status.textContent = "A Home Assistant administrator can create a helper.";
     }
     async _linkSelectionHelper() {
       if (!this._hass.user?.is_admin || this._savedSelectionControls.button.hidden || this._linkingHelper) return;
+      this._selectionMode = "new";
       this._linkingHelper = true;
       this._selectionMessage = "";
       this._updateSavedSelection();
