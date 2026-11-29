@@ -31,6 +31,12 @@
     close_on_group_heading: true,
     close_on_scene_selection: false,
   };
+  const appearanceDefaults = {
+    default_color: "primary",
+    selection_color: "primary",
+    surface: "transparent",
+    density: "comfortable",
+  };
   const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (s) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[s]);
   const unique = (items) => [...new Set(items || [])];
   const signature = (items) => String(items.join("|").split("").reduce((h, c) => Math.imul(31, h) + c.charCodeAt(0) | 0, 0));
@@ -77,7 +83,7 @@
     setConfig(config) {
       if ((config.favorites || []).some((id) => !id.startsWith("scene."))) throw new Error("Favorites must be scene entities.");
       if (config.selection_entity && !config.selection_entity.startsWith("input_text.")) throw new Error("Saved selection must use an input_text helper.");
-      this._config = { title: "Scenes", default_color: "primary", scene_colors: {}, ...drawerDefaults, ...config, favorites: unique(config.favorites).slice(0, maxFavorites) };
+      this._config = { title: "Scenes", scene_colors: {}, ...appearanceDefaults, ...drawerDefaults, ...config, favorites: unique(config.favorites).slice(0, maxFavorites) };
       this._local = null;
       this._fingerprint = "";
       this._render();
@@ -295,24 +301,53 @@
       const byId = Object.fromEntries(model.scenes.map((s) => [s.id, s]));
       const remainingCount = model.remaining.length;
       const expandLabel = this._expanded ? "Show fewer scenes" : `Show ${remainingCount} more scene${remainingCount === 1 ? "" : "s"}`;
+      const surface = this._config.surface === "theme" ? "theme" : appearanceDefaults.surface;
+      const density = this._config.density === "compact" ? "compact" : appearanceDefaults.density;
+      const cardAttributes = `data-surface="${surface}" data-density="${density}" style="--folio-selection-color:${escape(color(this._config.selection_color))}"`;
       this.shadowRoot.innerHTML = `<style>
-        :host{display:block;font-family:var(--ha-font-family-body,inherit);color:var(--primary-text-color);container-type:inline-size}
-        *{box-sizing:border-box}ha-card{background:transparent;border:0;box-shadow:none;padding:0}
-        header{display:flex;align-items:center;gap:8px;margin:0 0 14px}h3{font-size:16px;font-weight:500;margin:0}header span{font-size:12px;color:var(--secondary-text-color)}
-        .favorites{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+        :host {
+          display:block;
+          font-family:var(--ha-font-family-body,inherit);
+          color:var(--primary-text-color);
+          container-type:inline-size;
+          --folio-card-background:var(--ha-card-background,var(--card-background-color));
+          --folio-card-border:var(--ha-card-border-color,var(--divider-color));
+          --folio-card-radius:var(--ha-card-border-radius,var(--ha-border-radius-lg,24px));
+        }
+        *{box-sizing:border-box}
+        ha-card{padding:var(--folio-panel-padding,16px)}
+        ha-card[data-surface="transparent"]{background:transparent;backdrop-filter:none;border:0;box-shadow:none;padding:0}
+        ha-card[data-density="compact"] {
+          --folio-panel-padding:12px;
+          --folio-tile-padding:10px;
+          --folio-tile-height:64px;
+          --folio-tile-gap:8px;
+          --folio-drawer-padding:12px;
+        }
+        header{display:flex;align-items:center;gap:8px;margin:0 0 14px}
+        h3{font-size:16px;font-weight:500;margin:0;color:var(--ha-card-header-color,var(--primary-text-color));font-family:var(--ha-card-header-font-family,inherit)}
+        header span{font-size:12px;color:var(--secondary-text-color)}
+        .favorites{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--folio-tile-gap,12px)}
         .favorites:empty{display:none}.favorites[data-count="1"]{grid-template-columns:minmax(0,1fr)}
-        button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}button:focus-visible{outline:2px solid var(--primary-color);outline-offset:3px}button:disabled{cursor:default;opacity:.55}
-        .scene{position:relative;display:flex;align-items:center;gap:12px;text-align:left;min-width:0;background:var(--ha-card-background,var(--card-background-color));border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color));border-radius:var(--ha-card-border-radius,24px);padding:16px;min-height:88px;box-shadow:var(--ha-card-box-shadow,none)}
-        .scene:hover:not(:disabled){filter:brightness(1.12)}.scene[aria-pressed="true"]{border-color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 15%,var(--card-background-color))}
+        button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+        button:focus-visible{outline:2px solid var(--folio-selection-color);outline-offset:3px}
+        button:disabled{cursor:default;opacity:.55}
+        .scene{position:relative;display:flex;align-items:center;gap:var(--folio-tile-gap,12px);text-align:left;min-width:0;background:var(--folio-card-background);border:var(--ha-card-border-width,1px) solid var(--folio-card-border);border-radius:var(--folio-card-radius);padding:var(--folio-tile-padding,16px);min-height:var(--folio-tile-height,88px);box-shadow:var(--ha-card-box-shadow,none)}
+        .scene:hover:not(:disabled){filter:brightness(1.12)}
+        .scene[aria-pressed="true"] {
+          --folio-selection-tint:color-mix(in srgb,var(--folio-selection-color) 15%,transparent);
+          border-color:var(--folio-selection-color);
+          background:linear-gradient(var(--folio-selection-tint),var(--folio-selection-tint)),var(--folio-card-background);
+        }
         .icon{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:38px;height:38px;color:var(--scene-color);background:color-mix(in srgb,var(--scene-color) 15%,transparent);border-radius:50%}.icon ha-icon{--mdc-icon-size:22px}
-        .label{min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:500;line-height:1.35}.context{display:block;color:var(--secondary-text-color);font-weight:400;font-size:11px;margin-top:3px}.check{position:absolute;right:9px;top:7px;--mdc-icon-size:14px;color:var(--primary-color)}
-        .expand{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border:0;background:transparent;color:var(--primary-color);min-height:48px;padding:12px;margin-top:8px}.expand ha-icon{--mdc-icon-size:18px}
-        .remaining{margin-top:14px;padding:18px;background:var(--ha-card-background,var(--card-background-color));border:1px solid var(--ha-card-border-color,var(--divider-color));border-radius:var(--ha-card-border-radius,24px)}
+        .label{min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:500;line-height:1.35}.context{display:block;color:var(--secondary-text-color);font-weight:400;font-size:11px;margin-top:3px}.check{position:absolute;right:9px;top:7px;--mdc-icon-size:14px;color:var(--folio-selection-color)}
+        .expand{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border:0;background:transparent;color:var(--folio-selection-color);min-height:48px;padding:12px;margin-top:8px}.expand ha-icon{--mdc-icon-size:18px}
+        .remaining{margin-top:14px;padding:var(--folio-drawer-padding,18px);background:var(--folio-card-background);border:var(--ha-card-border-width,1px) solid var(--folio-card-border);border-radius:var(--folio-card-radius)}
         .remaining[hidden]{display:none}.group{font-size:12px;color:var(--secondary-text-color);margin:18px 0 8px}.group:first-child{margin-top:0}.list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}.compact{padding:8px 4px;gap:8px;min-height:48px;border:1px solid transparent;border-radius:12px;box-shadow:none;background:transparent}.compact .icon{width:30px;height:30px}.compact .icon ha-icon{--mdc-icon-size:19px}.compact .check{display:none}
         .message{color:var(--secondary-text-color);padding:16px}.error{color:var(--error-color);padding:10px 0;font-size:14px}
-        @container(max-width:360px){.favorite{flex-direction:column;align-items:flex-start;padding:14px}.list{grid-template-columns:1fr}}
+        @container(max-width:360px){.favorite{flex-direction:column;align-items:flex-start;padding:var(--folio-tile-padding,14px)}.list{grid-template-columns:1fr}}
         @container(min-width:540px){.favorites:is([data-count="3"],[data-count="5"],[data-count="6"]){grid-template-columns:repeat(3,minmax(0,1fr))}}
-      </style><ha-card>${this._config.title ? `<header><h3>${escape(this._config.title)}</h3><span>· ${model.scenes.length}</span></header>` : ""}<div class="favorites" data-count="${model.favorites.length}">${model.favorites.map((id) => this._button(byId[id], selected === id, true)).join("")}</div>${!model.scenes.length ? `<div class="message">${escape(this._registryError || (this._registry ? "No visible scenes in this set." : "Loading scenes…"))}</div>` : ""}<div class="remaining" id="remaining" ${this._expanded ? "" : "hidden"}>${groups.map((group) => `<div class="group">${escape(group)}</div><div class="list">${model.remaining.filter((s) => s.group === group).map((s) => this._button(s, selected === s.id, false)).join("")}</div>`).join("")}</div>${remainingCount ? `<button class="expand" aria-expanded="${this._expanded}" aria-controls="remaining"><span>${expandLabel}</span><ha-icon icon="mdi:chevron-${this._expanded ? "up" : "down"}"></ha-icon></button>` : ""}${this._error ? `<div class="error" role="alert">${escape(this._error)}</div>` : ""}</ha-card>`;
+      </style><ha-card ${cardAttributes}>${this._config.title ? `<header><h3>${escape(this._config.title)}</h3><span>· ${model.scenes.length}</span></header>` : ""}<div class="favorites" data-count="${model.favorites.length}">${model.favorites.map((id) => this._button(byId[id], selected === id, true)).join("")}</div>${!model.scenes.length ? `<div class="message">${escape(this._registryError || (this._registry ? "No visible scenes in this set." : "Loading scenes…"))}</div>` : ""}<div class="remaining" id="remaining" ${this._expanded ? "" : "hidden"}>${groups.map((group) => `<div class="group">${escape(group)}</div><div class="list">${model.remaining.filter((s) => s.group === group).map((s) => this._button(s, selected === s.id, false)).join("")}</div>`).join("")}</div>${remainingCount ? `<button class="expand" aria-expanded="${this._expanded}" aria-controls="remaining"><span>${expandLabel}</span><ha-icon icon="mdi:chevron-${this._expanded ? "up" : "down"}"></ha-icon></button>` : ""}${this._error ? `<div class="error" role="alert">${escape(this._error)}</div>` : ""}</ha-card>`;
       this.shadowRoot.querySelectorAll("[data-entity]").forEach((button) => button.addEventListener("click", () => this._activate(button.dataset.entity)));
       this.shadowRoot.querySelector(".expand")?.addEventListener("click", () => { this._expanded = !this._expanded; this._render(); });
       if (focus) [...this.shadowRoot.querySelectorAll("button")].find((b) => focus === "expand" ? b.classList.contains("expand") : b.dataset.entity === focus)?.focus({ preventScroll: true });
@@ -419,12 +454,35 @@
       this._form(drawerSection, drawerSchema, drawerData, (value) => this._emit({ ...this._config, ...value }));
 
       const appearanceSection = this._section("Appearance",
-        "Customize the card title and icon colors. Scene icons come from Home Assistant's entity settings.",
-        "Change the title, default color, or color of a specific scene.");
+        "Scene Folio uses the active dashboard theme for its surfaces, text, and default colors. These settings apply to this card.",
+        "Customize the surface, spacing, and colors.");
       this._form(appearanceSection, [
         { name: "title", label: "Card title", description: "The heading shown above the shelf. Clear it to hide the heading.", selector: { text: {} } },
-        { name: "default_color", label: "Default icon color", description: "Applies to every scene without its own color.", selector: { ui_color: {} } },
-      ], { title: this._config.title ?? "Scenes", default_color: this._config.default_color ?? "primary" },
+        { name: "surface", label: "Card background",
+          description: "Blend into the dashboard or wrap the card in a panel styled by your theme.",
+          selector: { select: { mode: "dropdown", options: [
+            { value: "transparent", label: "Transparent" },
+            { value: "theme", label: "Themed panel" },
+          ] } } },
+        { name: "density", label: "Spacing",
+          description: "Compact uses shorter scene tiles and tighter gaps.",
+          selector: { select: { mode: "dropdown", options: [
+            { value: "comfortable", label: "Comfortable" },
+            { value: "compact", label: "Compact" },
+          ] } } },
+        { name: "selection_color", label: "Selection highlight",
+          description: "Colors the selected scene, focus ring, and More scenes button. Primary and Accent follow your theme.",
+          selector: { ui_color: {} } },
+        { name: "default_color", label: "Default icon color",
+          description: "Applies to every scene without its own color. Primary and Accent follow your theme.",
+          selector: { ui_color: {} } },
+      ], {
+        title: this._config.title ?? "Scenes",
+        default_color: this._config.default_color ?? appearanceDefaults.default_color,
+        selection_color: this._config.selection_color ?? appearanceDefaults.selection_color,
+        surface: this._config.surface ?? appearanceDefaults.surface,
+        density: this._config.density ?? appearanceDefaults.density,
+      },
         (value) => this._emit({ ...this._config, ...value }));
       const appearanceSchema = (entity) => [
         { name: "entity", label: "Scene to customize", description: "Pick a scene to edit its shelf color or open its entity settings.", selector: { entity: { domain: "scene" } } },

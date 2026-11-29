@@ -8,6 +8,10 @@ favorites:
   - scene.bright
 replace_last_favorite: false
 default_color: primary
+# Optional appearance overrides. Primary and Accent follow the dashboard theme.
+# surface: theme
+# density: compact
+# selection_color: accent
 scene_colors:
   scene.reading: accent
 # Optional drawer controls, shown with their defaults.

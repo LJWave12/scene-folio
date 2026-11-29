@@ -95,6 +95,9 @@ test('the visual editor loads without card helpers and keeps each shelf’s edit
   assert.equal(drawer.data.close_on_background, true);
   assert.equal(drawer.data.close_on_group_heading, true);
   assert.equal(drawer.data.close_on_scene_selection, false);
+  assert.equal(settings.data.surface, 'transparent');
+  assert.equal(settings.data.density, 'comfortable');
+  assert.equal(settings.data.selection_color, 'primary');
   assert.equal(appearance.schema[1].disabled, true);
   change(favorites, { ...favorites.data, slot_1: ids[2] });
   change(favorites, { ...favorites.data, slot_4: ids[3], slot_5: ids[3] });
@@ -106,12 +109,15 @@ test('the visual editor loads without card helpers and keeps each shelf’s edit
   change(appearance, { entity: ids[1] });
   assert.equal(appearance.schema[1].disabled, false);
   change(appearance, { ...appearance.data, color: '#FF8A47' });
-  change(settings, { ...settings.data, title: 'Bedroom scenes' });
+  change(settings, { ...settings.data, title: 'Bedroom scenes', surface: 'theme', density: 'compact', selection_color: 'accent' });
 
   const saved = changes.at(-1);
   assert.equal(saved.area, 'bedroom');
   assert.equal(saved.selection_entity, 'input_text.bedroom_shelf');
   assert.equal(saved.title, 'Bedroom scenes');
+  assert.equal(saved.surface, 'theme');
+  assert.equal(saved.density, 'compact');
+  assert.equal(saved.selection_color, 'accent');
   assert.equal(saved.grid_options, gridOptions);
   assert.deepEqual(Array.from(saved.favorites), [ids[1], ids[3]]);
   assert.equal(saved.replace_last_favorite, false);
@@ -122,6 +128,20 @@ test('the visual editor loads without card helpers and keeps each shelf’s edit
   assert.equal(livingRoom.shadowRoot.querySelector('ha-form').data.area, 'living_room');
   assert.equal(livingRoom._config.scene_colors[ids[0]], 'accent');
   assert.equal(bedroom.shadowRoot.querySelectorAll('ha-form')[3], favorites);
+});
+
+test('appearance uses the dashboard theme by default and applies per-card overrides independently', () => {
+  const { card } = fixture();
+  Card.prototype._render.call(card);
+  assert.match(card.shadowRoot.html, /data-surface="transparent" data-density="comfortable" style="--folio-selection-color:var\(--primary-color\)"/);
+  assert.match(card.shadowRoot.html, /--folio-card-background:var\(--ha-card-background,var\(--card-background-color\)\)/);
+  assert.match(card.shadowRoot.html, /style="--scene-color:var\(--primary-color\)"/);
+
+  card.setConfig({ ...card._config, surface: 'theme', density: 'compact', selection_color: 'accent', scene_colors: { [ids[0]]: '#FF8A47' } });
+  Card.prototype._render.call(card);
+  assert.match(card.shadowRoot.html, /data-surface="theme" data-density="compact" style="--folio-selection-color:var\(--accent-color\)"/);
+  assert.match(card.shadowRoot.html, /style="--scene-color:#FF8A47"/);
+  assert.match(card.shadowRoot.html, /style="--scene-color:var\(--primary-color\)"/);
 });
 
 test('background and group heading clicks respect separate drawer settings', () => {
