@@ -28,3 +28,7 @@ node --test tests/scene-folio.test.cjs
 ```
 
 The repository includes HACS metadata for packaging Scene Folio as a dashboard card. Marketplace availability starts after the public release and HACS catalog review.
+
+## License
+
+[MIT](LICENSE)
