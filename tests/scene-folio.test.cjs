@@ -197,24 +197,32 @@ test('one admin click creates and links a dedicated helper for every client of t
     return [{ platform: 'input_text', unique_id: 'scene_folio_test_room_selection', entity_id: entity }];
   };
   editor.hass = hass;
-  editor.setConfig({ area: 'test_room', favorites: ids.slice(0, 3) });
+  const original = { area: 'test_room', favorites: ids.slice(0, 3) };
+  editor.setConfig(original);
   const button = editor.shadowRoot.querySelectorAll('button').find(item => item.textContent === 'Remember across devices');
   assert.equal(button.disabled, false);
   assert.equal(calls.length, 0);
+  let submissions = 0;
   const changed = new Promise(resolve => editor.addEventListener('config-changed', event => {
+    if (++submissions === 1) {
+      editor.setConfig({ ...original });
+      return;
+    }
     editor.setConfig({ ...event.detail.config });
     resolve(event.detail.config);
-  }, { once: true }));
+  }));
   button.dispatchEvent(new Event('click'));
   button.dispatchEvent(new Event('click'));
   const config = await changed;
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, [
     { type: 'input_text/create', name: 'Scene Folio Test Room selection', max: 255 },
     { type: 'config/entity_registry/list' },
   ]);
   assert.equal(config.selection_entity, entity);
-  assert.equal(button.hidden, true);
-  const { form, mode } = editor._savedSelectionControls;
+  assert.equal(submissions, 2);
+  const { button: currentButton, form, mode } = editor._savedSelectionControls;
+  assert.equal(currentButton.hidden, true);
   assert.equal(form.hidden, true);
   form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { selection_entity: undefined } } }));
   assert.equal(editor._config.selection_entity, entity);

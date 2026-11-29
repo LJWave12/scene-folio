@@ -486,6 +486,7 @@
           selector: { entity: { include_entities: [] } } },
       ], { selection_entity: this._config.selection_entity }, (value) => {
         if (mode.value !== "existing" || this._linkingHelper) return;
+        this._newHelperEntity = undefined;
         this._selectionMessage = "";
         this._emit({ ...this._config, ...value });
         this._updateSavedSelection();
@@ -505,7 +506,7 @@
         : "One click creates and links a new Text helper for this card. Save the card to use it.";
       button.hidden = reuse || Boolean(selection && selection === this._newHelperEntity);
       button.disabled = busy || !admin;
-      button.textContent = this._linkingHelper ? "Setting up…" : "Remember across devices";
+      button.textContent = busy ? "Setting up…" : this._newHelperEntity ? "Link created helper" : "Remember across devices";
       form.hidden = !reuse;
       form.disabled = busy;
       if (reuse) {
@@ -525,27 +526,42 @@
       this._selectionMessage = "";
       this._updateSavedSelection();
       try {
-        if (!this._createdHelperId) {
-          const area = this._hass.areas?.[this._config.area]?.name;
-          const name = area ? `Scene Folio ${area} selection` : "Scene Folio selection";
-          const helper = await this._hass.callWS({ type: "input_text/create", name, max: 255 });
-          if (!helper?.id) throw new Error("Home Assistant did not return a helper ID.");
-          this._createdHelperId = helper.id;
+        if (!this._newHelperEntity) {
+          if (!this._createdHelperId) {
+            const area = this._hass.areas?.[this._config.area]?.name;
+            const name = area ? `Scene Folio ${area} selection` : "Scene Folio selection";
+            const helper = await this._hass.callWS({ type: "input_text/create", name, max: 255 });
+            if (!helper?.id) throw new Error("Home Assistant did not return a helper ID.");
+            this._createdHelperId = helper.id;
+          }
+          const registry = await this._hass.callWS({ type: "config/entity_registry/list" });
+          const helper = registry.find((entry) => entry.platform === "input_text" &&
+            entry.unique_id === this._createdHelperId && entry.entity_id.startsWith("input_text."));
+          if (!helper) throw new Error("The new Text helper has not appeared in the entity registry yet.");
+          this._newHelperEntity = helper.entity_id;
+          this._createdHelperId = undefined;
         }
-        const registry = await this._hass.callWS({ type: "config/entity_registry/list" });
-        const helper = registry.find((entry) => entry.platform === "input_text" &&
-          entry.unique_id === this._createdHelperId && entry.entity_id.startsWith("input_text."));
-        if (!helper) throw new Error("The new Text helper has not appeared in the entity registry yet.");
-        this._createdHelperId = undefined;
-        this._newHelperEntity = helper.entity_id;
+        await this._applyNewHelper(this._newHelperEntity);
         this._selectionMessage = "Helper linked. Save the card to finish.";
-        this._emit({ ...this._config, selection_entity: helper.entity_id });
       } catch (error) {
         this._selectionMessage = `Could not set up device sync. ${error.message || error}`;
       } finally {
         this._linkingHelper = false;
         this._updateSavedSelection();
       }
+    }
+    async _applyNewHelper(entity) {
+      // Helper creation refreshes Home Assistant's frontend. Let Lovelace
+      // finish that update before sending the draft, and handle one stale echo.
+      const previous = this._config.selection_entity;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        this._emit({ ...this._config, selection_entity: entity });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (this._config.selection_entity === entity) return;
+        if (this._config.selection_entity !== previous) break;
+      }
+      throw new Error("Home Assistant did not keep the helper link in this draft.");
     }
     _buildSource() {
       const section = document.createElement("section");
