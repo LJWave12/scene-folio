@@ -34,6 +34,8 @@ In the editor, set your **Scene source** and save. Open **More scenes** to custo
 
 For YAML setup, start with [`scene-folio.example.yaml`](scene-folio.example.yaml).
 
+Setting up with a coding assistant? Ask it to follow [AGENTS.md](AGENTS.md).
+
 ## Remember a selection across devices
 
 To remember the selection across browsers, wall tablets, and Home Assistant restarts, open **Saved selection**. As an administrator, choose **Set up as a new card**, click **Remember across devices**, and save. Scene Folio creates and links a dedicated Text helper.
