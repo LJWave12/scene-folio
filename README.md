@@ -12,6 +12,18 @@ A scene is a preset for one or more devices. Set up your scenes in Home Assistan
 2. **Put your favorites up front.** Choose and order up to six scenes under **Favorites**, or leave the slots empty for automatic favorites. **More scenes** groups the rest by device when available. By default, choosing a scene from the drawer moves it into the last slot when at least two favorites are visible. Turn off **Replace the last favorite** to keep your lineup fixed.
 3. **Tap to activate a scene.** For supported lighting scenes, Scene Folio highlights the selection when the lights match the state it observed after activation. The highlight clears if the lighting changes later.
 
+## Install from Home Assistant
+
+<!-- HACS-SECTION-START -->
+[![Open Scene Folio in Home Assistant Marketplace or HACS](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=LJWave12&repository=scene-folio&category=plugin)
+
+The button opens **Marketplace** on Home Assistant 2026.11 or later and **HACS** on earlier versions with HACS installed. If prompted, connect GitHub and add Scene Folio as a custom **Dashboard** repository. Choose **Install** in Marketplace or **Download** in HACS.
+
+If you manage dashboard resources in YAML, add the JavaScript module URL shown during installation to your Lovelace resources.
+<!-- HACS-SECTION-END -->
+
+Reload your dashboard, then choose **Edit dashboard → Add card → By card → Scene Folio**. Choose an area with scenes and save the card.
+
 ## Install manually
 
 1. Copy [`scene-folio.js`](scene-folio.js) to the `www` folder in your Home Assistant configuration directory.
@@ -41,6 +53,12 @@ Scene Folio follows the active dashboard theme for text, tile and drawer surface
 
 ![Scene Folio in a compact dark layout with the Evening scene selected](docs/images/scene-folio-mobile.jpg)
 
+## Help test Scene Folio
+
+Try the install button on a dashboard where Scene Folio has not been installed. Choose an area with a few scenes, then activate a favorite and a scene from **More scenes**. If you want to test cross-device sync, create a Text helper under **Saved selection**, save the card, and open the same dashboard on a second device. Activate a supported lighting scene and check that both devices show the selection.
+
+[Report an issue](https://github.com/LJWave12/scene-folio/issues/new) with your Home Assistant version, Scene Folio version, install method, and the steps to reproduce it. Use generic screenshots and omit private dashboard details.
+
 ## Development
 
 Run the card tests with Node.js.
@@ -49,7 +67,7 @@ Run the card tests with Node.js.
 node --test tests/scene-folio.test.cjs
 ```
 
-The validation workflow runs these tests on GitHub. It runs the official HACS validator once the repository is public. The repository includes HACS metadata for packaging Scene Folio as a dashboard card. Marketplace availability starts after the public release and HACS catalog review.
+The validation workflow runs these tests on GitHub. It runs the official HACS validator once the repository is public. The repository includes HACS metadata for packaging Scene Folio as a dashboard card. The install button works for public releases even while a catalog submission is pending.
 
 ## License
 
