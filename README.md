@@ -4,6 +4,8 @@ Scene Folio puts the Home Assistant scenes you use most one tap away. Keep up to
 
 A scene is a preset for one or more devices. Set up your scenes in Home Assistant, then use Scene Folio to organize and activate them from your dashboard.
 
+**[Start the step-by-step setup guide](docs/setup.md)**
+
 ![Scene Folio on a demo dashboard with Night Light selected and the More scenes drawer expanded](docs/images/scene-folio-desktop.jpg)
 
 ## How it works
