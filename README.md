@@ -57,7 +57,7 @@ Scene Folio follows the active dashboard theme for text, tile and drawer surface
 
 Try the install button on a dashboard where Scene Folio has not been installed. Choose an area with a few scenes, then activate a favorite and a scene from **More scenes**. If you want to test cross-device sync, create a Text helper under **Saved selection**, save the card, and open the same dashboard on a second device. Activate a supported lighting scene and check that both devices show the selection.
 
-[Report an issue](https://github.com/LJWave12/scene-folio/issues/new) with your Home Assistant version, Scene Folio version, install method, and the steps to reproduce it. Use generic screenshots and omit private dashboard details.
+[Share tester feedback](https://github.com/LJWave12/scene-folio/issues/new?template=tester-feedback.md) if you find a bug or get stuck during setup.
 
 ## Development
 
