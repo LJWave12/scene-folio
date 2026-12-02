@@ -61,6 +61,8 @@ Try the install button on a dashboard where Scene Folio has not been installed. 
 
 ## Development
 
+I designed Scene Folio and used OpenAI Codex to help build and test it.
+
 Run the card tests with Node.js.
 
 ```sh
