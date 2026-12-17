@@ -48,3 +48,9 @@ Use this guide when someone asks for help installing Scene Folio or adding it to
 | A lighting scene runs but its highlight clears or fails to appear | Check that both clients show the same saved card or use the same Text helper, that the scene is present on both cards, and that the light state still matches. |
 
 Close by saying what you verified and what the user still needs to confirm. If the problem persists, link the [tester feedback template](https://github.com/LJWave12/scene-folio/issues/new?template=tester-feedback.md) and suggest including Home Assistant and Scene Folio versions, the install method, and the step where they got stuck.
+
+## Development and verification
+
+- Use `home-assistant-card` for changes to the custom card, its editor, or its Home Assistant configuration contract. Check the current Home Assistant card and editor documentation when changing frontend APIs.
+- Keep the registered custom element, dashboard `custom:` type, resource path, and example configuration consistent. When changing the editor, check that it emits the full updated configuration and preserves existing settings. Check behavior with missing or unavailable entities when relevant.
+- Run `node --test tests/scene-folio.test.cjs` after card or editor changes. The validation workflow also checks HACS plugin packaging on public repositories. Use it to verify packaging changes.
