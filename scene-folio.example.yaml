@@ -20,3 +20,18 @@ scene_colors:
 # close_on_scene_selection: false
 # Optional cross-device persistence. Use a separate Text helper for each card.
 # selection_entity: input_text.scene_folio_selection
+
+# Optional matching exceptions. Strict matching is the default.
+# adaptive_white:
+#   profiles:
+#     switch.adaptive_lighting_example: {}
+#       # Use a mapping with lights: [light.example] if membership is unavailable.
+#       # Set color_switch: switch.example_color if the color switch was renamed.
+#   scenes:
+#     scene.reading: {}
+#     scene.evening:
+#       resume_automation: automation.resume_evening_white
+#       scene_kelvin: 3300
+# momentary_controls:
+#   scene.evening:
+#     - switch.start_evening_animation

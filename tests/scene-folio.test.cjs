@@ -83,7 +83,9 @@ test('the visual editor loads without card helpers and keeps each shelf’s edit
   livingRoom.hass = bedroom.hass = fixture().hass;
   livingRoom.setConfig({ area: 'living_room', favorites: [ids[0]], scene_colors: { [ids[0]]: 'accent' } });
   bedroom.setConfig({ area: 'bedroom', favorites: [ids[1]], selection_entity: 'input_text.bedroom_shelf', grid_options: gridOptions });
-  const [, , , favorites, drawer, settings, appearance] = bedroom.shadowRoot.querySelectorAll('ha-form');
+  const forms = bedroom.shadowRoot.querySelectorAll('ha-form');
+  const findForm = name => forms.find(form => form.schema.some(field => field.name === name));
+  const [favorites, drawer, settings, appearance] = ['slot_0', 'close_on_background', 'surface', 'color'].map(findForm);
   const changes = [];
   bedroom.addEventListener('config-changed', event => {
     changes.push(event.detail.config);
@@ -127,7 +129,7 @@ test('the visual editor loads without card helpers and keeps each shelf’s edit
   assert.equal(saved.scene_colors[ids[1]], '#FF8A47');
   assert.equal(livingRoom.shadowRoot.querySelector('ha-form').data.area, 'living_room');
   assert.equal(livingRoom._config.scene_colors[ids[0]], 'accent');
-  assert.equal(bedroom.shadowRoot.querySelectorAll('ha-form')[3], favorites);
+  assert.equal(bedroom.shadowRoot.querySelectorAll('ha-form').find(form => form.schema.some(field => field.name === 'slot_0')), favorites);
 });
 
 test('appearance uses the dashboard theme by default and applies per-card overrides independently', () => {
@@ -554,4 +556,174 @@ test('disabled Hue room groups resolve physical members from the same integratio
   );
   for(const entity of ['light.physical','light.other_bridge','light.nanoleaf']) hass.states[entity]={state:'on',attributes:{brightness:100}};
   assert.deepEqual(Array.from(card._sceneMembers(ids[0])),['light.physical']);
+});
+
+test('the editor saves scene-specific matching rules without changing the underlying scenes', () => {
+  const Editor = elements.get('scene-folio-editor');
+  const editor = new Editor();
+  const { hass } = lightingFixture();
+  const scene = ids[0];
+  const profile = 'switch.adaptive_lighting_demo';
+  const selector = 'select.demo_scene';
+  const automation = 'automation.resume_demo_white';
+  hass.states[scene].attributes.entity_id.push(selector);
+  editor.hass = hass;
+  editor.setConfig({ area: 'living_room', favorites: [scene], grid_options: { columns: 'full' } });
+  const forms = editor.shadowRoot.querySelectorAll('ha-form');
+  const findForm = name => forms.find(form => form.schema.some(field => field.name === name));
+  const change = (form, value) => form.dispatchEvent(new CustomEvent('value-changed', { detail: { value } }));
+  let saved;
+  editor.addEventListener('config-changed', event => {
+    saved = event.detail.config;
+    editor.setConfig({ ...saved });
+  });
+
+  const scope = findForm('profiles');
+  change(scope, { profiles: [profile], scenes: [scene, ids[1]] });
+  const profileForm = findForm('profile');
+  change(profileForm, { profile });
+  change(profileForm, { profile, lights: ['light.fixture'], color_switch: 'switch.demo_color' });
+  const sceneForm = findForm('resume_automation');
+  change(sceneForm, { scene });
+  change(sceneForm, { scene, resume_automation: automation, scene_kelvin: 3300 });
+
+  const momentaryForm = findForm('controls');
+  change(momentaryForm, { scene });
+  assert.deepEqual(Array.from(momentaryForm.schema[1].selector.entity.include_entities), [selector]);
+  change(momentaryForm, { scene, controls: [selector] });
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.adaptive_white)), {
+    profiles: { [profile]: { lights: ['light.fixture'], color_switch: 'switch.demo_color' } },
+    scenes: { [scene]: { resume_automation: automation, scene_kelvin: 3300 }, [ids[1]]: {} },
+  });
+  assert.deepEqual(Array.from(saved.momentary_controls[scene]), [selector]);
+  assert.deepEqual(saved.grid_options, { columns: 'full' });
+  assert.deepEqual(saved.favorites, [scene]);
+
+  change(scope, { profiles: [profile], scenes: [scene] });
+  assert.equal(saved.adaptive_white.scenes[scene].scene_kelvin, 3300);
+  assert.equal(saved.adaptive_white.scenes[ids[1]], undefined);
+  change(momentaryForm, { scene, controls: [] });
+  assert.equal(Object.hasOwn(saved.momentary_controls, scene), false);
+});
+
+test('trigger-only switches require opt-in and a verifiable light still has to match', async () => {
+  const { card, hass } = lightingFixture();
+  const scene = ids[0];
+  const trigger = 'switch.trigger';
+  hass.states[scene].attributes.entity_id.push(trigger);
+  hass.states[trigger] = { state: 'on', attributes: {} };
+
+  await card._activate(scene);
+  const strict = card._model().saved;
+  assert.equal(card._matchesScene(scene, strict), true);
+  hass.states[trigger].state = 'off';
+  assert.equal(card._matchesScene(scene, strict), false);
+
+  card.setConfig({ ...card._config, momentary_controls: { [scene]: [trigger, 'light.fixture'] } });
+  await card._activate(scene);
+  const selected = card._model().saved;
+  delete hass.states[trigger];
+  assert.equal(card._matchesScene(scene, selected), true);
+  hass.states['light.fixture'].state = 'unavailable';
+  assert.equal(card._matchesScene(scene, selected), false);
+  assert.equal(card._sceneSnapshot(scene), null);
+  hass.states[scene].attributes.entity_id = [trigger];
+  assert.equal(card._sceneSnapshot(scene), null);
+});
+
+test('an opted-in Hue selector follows zone lights and falls back when the zone is missing', async () => {
+  const { card, hass } = lightingFixture();
+  const scene = ids[0];
+  const selector = 'select.hue_zone_scene';
+  hass.states[scene].attributes.entity_id.push(selector);
+  card._registry.entities.push(
+    { entity_id: selector, platform: 'hue', device_id: 'hue_zone' },
+    { entity_id: 'light.hue_zone', platform: 'hue', device_id: 'hue_zone' },
+  );
+  hass.states[selector] = { state: 'Evening', attributes: {} };
+  hass.states['light.hue_zone'] = { state: 'on', attributes: { entity_id: ['light.zone_lamp'] } };
+  const zone = { brightness: 160, color_mode: 'color_temp', color_temp_kelvin: 3300 };
+  hass.states['light.zone_lamp'] = { state: 'on', attributes: zone };
+  card.setConfig({ ...card._config, momentary_controls: { [scene]: [selector] } });
+
+  await card._activate(scene);
+  const saved = card._model().saved;
+  hass.states[selector].state = 'unknown';
+  zone.color_temp_kelvin = 3311;
+  assert.equal(card._matchesScene(scene, saved), true);
+  zone.brightness = 170;
+  assert.equal(card._matchesScene(scene, saved), false);
+  zone.brightness = 160;
+  delete hass.states['light.hue_zone'];
+  assert.equal(card._sceneSnapshot(scene), null);
+});
+
+test('adaptive white handles scheduled changes and detects a manual override', async () => {
+  const { card, hass, make } = lightingFixture();
+  const scene = ids[0];
+  const profile = 'switch.adaptive_lighting_demo';
+  const automation = 'automation.resume_demo_white';
+  const config = { ...card._config, adaptive_white: {
+    profiles: { [profile]: {} },
+    scenes: { [scene]: { resume_automation: automation, scene_kelvin: 3300 } },
+  } };
+  hass.states[scene].state = '2026-12-22T18:00:00Z';
+  hass.states[automation] = { state: 'on', attributes: { current: 1, last_triggered: hass.states[scene].state } };
+  hass.states[profile] = { state: 'on', attributes: {
+    configuration: { lights: ['light.group'], take_over_control: true },
+    manual_control_color: ['light.fixture'],
+  } };
+  hass.states[profile + '_adapt_color'] = { state: 'on', attributes: {} };
+  hass.states['light.group'] = { state: 'on', attributes: { entity_id: ['light.fixture'] } };
+  card.setConfig(config);
+  await card._activate(scene);
+  const saved = card._model().saved;
+  assert.equal(card._matchesScene(scene, saved), true);
+
+  hass.states[automation].attributes.current = 0;
+  const profileState = hass.states[profile].attributes;
+  profileState.manual_control_color = [];
+  const light = hass.states['light.fixture'];
+  light.attributes.color_temp_kelvin = 2800;
+  assert.equal(card._matchesScene(scene, saved), true);
+  const secondClient = make();
+  secondClient.setConfig(config);
+  assert.equal(secondClient._matchesScene(scene, saved), true);
+
+  profileState.manual_control_color = ['light.fixture'];
+  assert.equal(card._matchesScene(scene, saved), false);
+  profileState.manual_control_color = [];
+  light.attributes.brightness = 140;
+  assert.equal(card._matchesScene(scene, saved), false);
+});
+
+test('adaptive matching falls back to strict state when a profile omits data or goes unavailable', async () => {
+  const { card, hass } = lightingFixture();
+  const scene = ids[0];
+  const profile = 'switch.adaptive_lighting_demo';
+  const colorSwitch = 'switch.demo_renamed_color';
+  const options = { profiles: { [profile]: { color_switch: colorSwitch } }, scenes: { [scene]: {} } };
+  const light = hass.states['light.fixture'].attributes;
+  card.setConfig({ ...card._config, adaptive_white: options });
+  hass.states[colorSwitch] = { state: 'on', attributes: {} };
+  hass.states[profile] = { state: 'on', attributes: { manual_control_color: [] } };
+  await card._activate(scene);
+  const strict = card._model().saved;
+  assert.equal(card._matchesScene(scene, strict), true);
+  light.color_temp_kelvin = 3500;
+  assert.equal(card._matchesScene(scene, strict), false);
+
+  options.profiles[profile].lights = ['light.fixture'];
+  await card._activate(scene);
+  const adaptive = card._model().saved;
+  light.color_temp_kelvin = 3600;
+  assert.equal(card._matchesScene(scene, adaptive), true);
+  delete hass.states[profile].attributes.manual_control_color;
+  assert.equal(card._matchesScene(scene, adaptive), false);
+  hass.states[profile].attributes.manual_control_color = [];
+  hass.states[colorSwitch].state = 'unavailable';
+  assert.equal(card._matchesScene(scene, adaptive), false);
+  hass.states[colorSwitch].state = 'on';
+  delete light.color_temp_kelvin;
+  assert.equal(card._sceneSnapshot(scene), null);
 });

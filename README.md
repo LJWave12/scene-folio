@@ -46,6 +46,28 @@ You can also choose **Use an existing helper** to share the selection with anoth
 
 ![The Scene Folio editor showing Set up as a new card and the Remember across devices button](docs/images/scene-folio-sync-setup.jpg)
 
+## Keep the checkmark through expected changes
+
+Open **Edit dashboard**, edit your **Scene Folio** card, then open one of the sections below. Both settings are optional. Strict matching is the default. Save the card and activate the scene again to save a fresh match.
+
+### Adaptive Lighting
+
+1. Open **Adaptive Lighting** and select each main profile switch under **Adaptive Lighting profiles**.
+2. Under **Scenes that follow adaptive white**, select the scenes whose white temperature should follow the profile.
+3. If needed, select a **Profile to customize**. Fill in **Managed lights** when the profile does not expose its light list, or select **Color adaptation switch** if that switch was renamed.
+4. If a scene sets a fixed white temperature before an automation resumes scheduled white, select the **Scene to customize**, the **Adaptive white follow-up automation**, and the scene's **Starting white temperature**.
+
+The checkmark can stay on through scheduled white changes. Scene Folio still checks power, brightness, color mode, and effects. A manual color override reported by the profile clears it. If the profile, its color switch, or manual-control status is unavailable, Scene Folio checks the reported light state normally.
+
+### Momentary controls
+
+1. Open **Momentary controls** and pick the **Scene to customize**.
+2. Under **Trigger-only controls**, choose the switches, buttons, or selectors that start an effect and then reset. An Aqara scene exposed as a Matter switch is one example.
+
+The card still activates the original scene. It checks the lights while ignoring the reset of the configured trigger. For a Philips Hue scene selector, it checks the room or zone lights when Hue exposes their membership. A selector with no resolvable light group still needs to report a matching state.
+
+A scene needs at least one on light that Scene Folio can check. Missing or unavailable tracked lights, or a missing color value for a light's reported color mode, prevent confirmation. Use the same matching settings on cards that share a Text helper. See the [optional YAML settings](scene-folio.example.yaml) for an equivalent setup.
+
 ## Appearance
 
 Scene Folio follows the active dashboard theme for text, tile and drawer surfaces, borders, and default colors. Customize the title and colors under **Appearance**. The icons come from the scene entities in Home Assistant. **Primary** and **Accent** follow the theme. An explicit color, such as a scene's hex override, stays fixed when the theme changes.

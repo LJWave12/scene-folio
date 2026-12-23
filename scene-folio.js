@@ -40,6 +40,7 @@
   const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (s) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[s]);
   const unique = (items) => [...new Set(items || [])];
   const signature = (items) => String(items.join("|").split("").reduce((h, c) => Math.imul(31, h) + c.charCodeAt(0) | 0, 0));
+  const momentaryDomains = ["button", "input_button", "input_boolean", "select", "switch"];
   const color = (value) => {
     if (!value || value === "primary") return "var(--primary-color)";
     if (value === "accent") return "var(--accent-color)";
@@ -160,18 +161,39 @@
       }
       return saved;
     }
-    _sceneMembers(id) {
+    _deviceLightMembers(deviceId) {
+      if (!deviceId) return [];
+      const groups = this._registry.entities.filter((entity) => entity.device_id === deviceId && entity.entity_id.startsWith("light."));
+      return unique(groups.flatMap((entity) => {
+        const members = this._hass.states[entity.entity_id]?.attributes.entity_id;
+        return Array.isArray(members) ? members : [];
+      }));
+    }
+    _sceneMembers(id, hueSelectorLights = new Set()) {
       const scene = this._hass.states[id];
       const direct = scene?.attributes.entity_id;
-      if (Array.isArray(direct) && direct.length) return direct;
+      if (Array.isArray(direct) && direct.length) {
+        const excluded = this._config.momentary_controls?.[id];
+        if (!Array.isArray(excluded) || !excluded.length) return direct;
+        return direct.flatMap((entity) => {
+          const domain = entity.split(".")[0];
+          if (!excluded.includes(entity) || !momentaryDomains.includes(domain)) return [entity];
+          const selector = domain === "select" && this._registry?.entities.find((entry) => entry.entity_id === entity);
+          if (selector?.platform !== "hue") return [];
+          const lights = this._deviceLightMembers(selector.device_id);
+          // A Hue selector may control lights that are not direct members of
+          // the scene. Keep matching its state when membership is unavailable.
+          lights.forEach((light) => hueSelectorLights.add(light));
+          return lights.length ? lights : [entity];
+        });
+      }
       const registry = this._registry?.entities.find((e) => e.entity_id === id);
       if (!registry) return [];
       // Hue room/zone scenes share their virtual device with a grouped light.
       // Hidden groups still provide membership; never substitute the entire
       // dashboard area for a zone that can span several rooms.
-      const groups = this._registry.entities.filter((e) => e.device_id === registry.device_id && e.entity_id.startsWith("light."));
-      const members = groups.flatMap((e) => this._hass.states[e.entity_id]?.attributes.entity_id || []);
-      if (members.length) return unique(members);
+      const members = this._deviceLightMembers(registry.device_id);
+      if (members.length) return members;
       // A disabled Hue room group has no state. Its physical Hue lights can
       // still be resolved by integration and inherited room area.
       if (scene?.attributes.group_type !== "room" || registry.platform !== "hue") return [];
@@ -184,9 +206,53 @@
           (e.area_id || this._registry.devices[e.device_id]?.area_id) === area;
       }).map((e) => e.entity_id);
     }
+    _adaptiveWhiteLights(id) {
+      const config = this._config.adaptive_white;
+      const scene = config?.scenes?.[id];
+      const lights = new Set();
+      if (!scene || !config.profiles) return lights;
+
+      const states = this._hass.states;
+      const automation = states[scene.resume_automation];
+      const activation = Date.parse(states[id]?.state);
+      const resumed = Date.parse(automation?.attributes.last_triggered);
+      const starting = automation?.state === "on" && automation.attributes.current > 0 &&
+        Math.abs(resumed - activation) < 2000;
+
+      const visit = (entity, members) => {
+        if (members.has(entity)) return;
+        members.add(entity);
+        const children = states[entity]?.attributes.entity_id;
+        if (Array.isArray(children)) children.forEach((child) => visit(child, members));
+      };
+      for (const [profileId, settings] of Object.entries(config.profiles)) {
+        const profile = states[profileId];
+        const options = profile?.attributes.configuration;
+        const profileLights = settings?.lights ?? options?.lights;
+        const colorSwitch = settings?.color_switch || `${profileId}_adapt_color`;
+        const overrides = profile?.attributes.manual_control_color;
+        if (profile?.state !== "on" || states[colorSwitch]?.state !== "on" ||
+            options?.take_over_control === false || !Array.isArray(profileLights) || !Array.isArray(overrides)) continue;
+
+        const managed = new Set();
+        profileLights.forEach((entity) => visit(entity, managed));
+        const manual = new Set();
+        overrides.forEach((entity) => visit(entity, manual));
+        for (const entity of managed) {
+          const kelvin = states[entity]?.attributes.color_temp_kelvin;
+          // The scene can set white before its automation returns control to the profile.
+          const initialWhite = starting && Number.isFinite(scene.scene_kelvin) &&
+            Math.abs(kelvin - scene.scene_kelvin) <= 35;
+          if (!manual.has(entity) || initialWhite) lights.add(entity);
+        }
+      }
+      return lights;
+    }
     _sceneSnapshot(id) {
-      const roots = this._sceneMembers(id);
+      const hueSelectorLights = new Set();
+      const roots = this._sceneMembers(id, hueSelectorLights);
       if (!roots.length) return null;
+      const adaptiveWhite = this._adaptiveWhiteLights(id);
       const members = new Set();
       const visit = (entity, depth = 0) => {
         if (members.has(entity) || depth > 20) return;
@@ -212,7 +278,15 @@
           if (!effect && !dynamic) {
             values.push(attrs.color_mode ?? null);
             const key = { color_temp: "color_temp_kelvin", xy: "xy_color", hs: "hs_color", rgb: "rgb_color", rgbw: "rgbw_color", rgbww: "rgbww_color" }[attrs.color_mode];
-            if (key) values.push(attrs[key] ?? null);
+            if (key) {
+              let value = attrs[key];
+              if (value == null) return null;
+              if (key === "color_temp_kelvin" && Number.isFinite(value)) {
+                if (adaptiveWhite.has(entity)) value = "adaptive_white";
+                else if (hueSelectorLights.has(entity)) value = Math.round(value / 50) * 50;
+              }
+              values.push(value);
+            }
           }
         }
         snapshot.push(values);
@@ -418,6 +492,8 @@
       </style>`;
       this._buildSource();
       this._buildSavedSelection();
+      this._buildAdaptiveWhite();
+      this._buildMomentaryControls();
 
       const favoriteSection = this._section("Favorites",
         "Leave the slots empty to show up to six scenes automatically. To set the order yourself, choose scenes from the source above.",
@@ -511,6 +587,127 @@
         if (this._editingEntity) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._editingEntity }, bubbles: true, composed: true }));
       });
       appearanceSection.append(settings);
+    }
+    _buildAdaptiveWhite() {
+      const section = this._section("Adaptive Lighting",
+        "Choose profiles and scenes that use scheduled white. Home Assistant manual color overrides still clear the highlight.",
+        "Set which scenes can follow changes in white temperature.");
+      const adaptive = () => this._config.adaptive_white || {};
+      const profiles = () => adaptive().profiles || {};
+      const scenes = () => adaptive().scenes || {};
+      const save = (changes) => this._emit({ ...this._config, adaptive_white: { ...adaptive(), ...changes } });
+      this._form(section, [
+        { name: "profiles", label: "Adaptive Lighting profiles",
+          description: "Select the main switch for each profile.",
+          selector: { entity: { multiple: true, filter: [{ domain: "switch", integration: "adaptive_lighting" }] } } },
+        { name: "scenes", label: "Scenes that follow adaptive white",
+          selector: { entity: { multiple: true, domain: "scene" } } },
+      ], { profiles: Object.keys(profiles()), scenes: Object.keys(scenes()) }, (value) => {
+        save({
+          profiles: Object.fromEntries((value.profiles || []).map((id) => [id, profiles()[id] || {}])),
+          scenes: Object.fromEntries((value.scenes || []).map((id) => [id, scenes()[id] || {}])),
+        });
+        updateProfile(profileDetails.data.profile);
+        updateScene(sceneDetails.data.scene);
+      });
+
+      const profileSchema = (profile) => [
+        { name: "profile", label: "Profile to customize",
+          selector: { entity: { include_entities: Object.keys(profiles()) } } },
+        { name: "lights", label: "Managed lights",
+          description: "Fill this in if the profile does not expose its light list.",
+          selector: { entity: { multiple: true, domain: "light" } }, disabled: !profile },
+        { name: "color_switch", label: "Color adaptation switch",
+          description: "Select this only if the profile’s color adaptation switch was renamed.",
+          selector: { entity: { domain: "switch" } }, disabled: !profile },
+      ];
+      const profileDetails = this._form(section, [], {}, (value) => {
+        const id = value.profile;
+        if (id !== profileDetails.data.profile) {
+          updateProfile(id);
+          return;
+        }
+        if (!id) return;
+        const { lights, color_switch: colorSwitch } = value;
+        const settings = {};
+        if (lights?.length) settings.lights = unique(lights);
+        if (colorSwitch) settings.color_switch = colorSwitch;
+        save({ profiles: { ...profiles(), [id]: settings } });
+        profileDetails.data = { profile: id, ...settings };
+      });
+      const updateProfile = (id) => {
+        const profile = Object.hasOwn(profiles(), id) ? id : undefined;
+        profileDetails.hidden = Object.keys(profiles()).length === 0;
+        profileDetails.schema = profileSchema(profile);
+        profileDetails.data = { profile, ...profiles()[profile] };
+      };
+
+      const sceneSchema = (scene) => [
+        { name: "scene", label: "Scene to customize",
+          selector: { entity: { include_entities: Object.keys(scenes()) } } },
+        { name: "resume_automation", label: "Adaptive white follow-up automation",
+          description: "Select this if an automation resumes adaptive white after the scene runs.",
+          selector: { entity: { domain: "automation" } }, disabled: !scene },
+        { name: "scene_kelvin", label: "Starting white temperature",
+          description: "The temperature set by the scene before the follow-up runs.",
+          selector: { number: { min: 1000, max: 20000, step: 1, mode: "box", unit_of_measurement: "K" } }, disabled: !scene },
+      ];
+      const sceneDetails = this._form(section, [], {}, (value) => {
+        const id = value.scene;
+        if (id !== sceneDetails.data.scene) {
+          updateScene(id);
+          return;
+        }
+        if (!id) return;
+        const settings = {};
+        if (value.resume_automation) settings.resume_automation = value.resume_automation;
+        if (Number.isFinite(value.scene_kelvin)) settings.scene_kelvin = value.scene_kelvin;
+        save({ scenes: { ...scenes(), [id]: settings } });
+        sceneDetails.data = { scene: id, ...settings };
+      });
+      const updateScene = (id) => {
+        const scene = Object.hasOwn(scenes(), id) ? id : undefined;
+        sceneDetails.hidden = Object.keys(scenes()).length === 0;
+        sceneDetails.schema = sceneSchema(scene);
+        sceneDetails.data = { scene, ...scenes()[scene] };
+      };
+      updateProfile();
+      updateScene();
+    }
+    _buildMomentaryControls() {
+      const section = this._section("Momentary controls",
+        "Choose a scene and its trigger controls that reset on their own. The card still checks the lights.",
+        "Configure switches, buttons, and selectors that only start an effect.");
+      const schema = (scene) => {
+        const members = this._hass.states[scene]?.attributes.entity_id;
+        const controls = Array.isArray(members) && members.length
+          ? unique([...members.filter((entity) => momentaryDomains.includes(entity.split(".")[0])), ...(rules()[scene] || [])])
+          : null;
+        return [
+          { name: "scene", label: "Scene to customize", selector: { entity: { domain: "scene" } } },
+          { name: "controls", label: "Trigger-only controls", disabled: !scene,
+            selector: { entity: {
+              multiple: true,
+              domain: momentaryDomains,
+              ...(controls ? { include_entities: controls } : {}),
+            } } },
+        ];
+      };
+      const rules = () => this._config.momentary_controls || {};
+      const form = this._form(section, schema(), {}, (value) => {
+        const scene = value.scene;
+        if (scene !== form.data.scene) {
+          form.schema = schema(scene);
+          form.data = { scene, controls: rules()[scene] || [] };
+          return;
+        }
+        if (!scene) return;
+        const momentary_controls = { ...rules() };
+        const controls = unique(value.controls);
+        if (controls.length) momentary_controls[scene] = controls; else delete momentary_controls[scene];
+        this._emit({ ...this._config, momentary_controls });
+        form.data = { scene, controls };
+      });
     }
     _buildSavedSelection() {
       const section = this._section("Saved selection",

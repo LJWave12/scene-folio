@@ -46,3 +46,7 @@ If you already have a Scene Folio card and want both cards to share the selectio
 **Check:** Open the saved dashboard on a second device. Select a lighting scene on the first device and look for the highlight on the second. The highlight appears for supported lighting scenes while the lights match the state after activation.
 
 If the helper was created and the editor shows **Link created helper**, click it and save the card. If you’re still stuck, [share what happened](https://github.com/LJWave12/scene-folio/issues/new?template=tester-feedback.md).
+
+## If a checkmark clears after a scene runs
+
+Try a scene with one available light first. If the checkmark appears and then clears when Adaptive Lighting changes white temperature, open **Adaptive Lighting** in the card editor and select that profile and scene. If the scene starts a device effect through a switch, button, or selector that resets, open **Momentary controls** and choose that scene and control. Tap the scene again after saving. Scene Folio still needs at least one on light with a state it can verify. [Matching settings and integration requirements](../README.md#keep-the-highlight-through-expected-changes)
